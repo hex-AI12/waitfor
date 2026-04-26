@@ -121,13 +121,13 @@ def test_tcp_refused():
 
 # ── URL checks (using localhost echo) ─────────────────────────────────────────
 
-def _start_http_server(port: int, status_code: int, stop_event: threading.Event):
-    """Minimal HTTP server that always returns a fixed status."""
+def _start_http_server(port: int, status_code: int, stop_event: threading.Event, ready: list[int], head_status: int | None = None):
+    """Minimal HTTP server that returns fixed status and reports its bound port."""
     import http.server
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_HEAD(self):
-            self.send_response(status_code)
+            self.send_response(status_code if head_status is None else head_status)
             self.end_headers()
 
         def do_GET(self):
@@ -138,17 +138,26 @@ def _start_http_server(port: int, status_code: int, stop_event: threading.Event)
             pass  # suppress output
 
     with http.server.HTTPServer(("127.0.0.1", port), Handler) as srv:
+        ready.append(srv.server_port)
         srv.timeout = 0.5
         while not stop_event.is_set():
             srv.handle_request()
 
 
+def _wait_for_port(ready: list[int]) -> int:
+    for _ in range(50):
+        if ready:
+            return ready[0]
+        time.sleep(0.02)
+    raise AssertionError("server did not start")
+
+
 def test_url_200():
     stop = threading.Event()
-    port = 19878
-    t = threading.Thread(target=_start_http_server, args=(port, 200, stop), daemon=True)
+    ready: list[int] = []
+    t = threading.Thread(target=_start_http_server, args=(0, 200, stop, ready), daemon=True)
     t.start()
-    time.sleep(0.1)
+    port = _wait_for_port(ready)
     try:
         result = check_url(f"http://127.0.0.1:{port}/", timeout=2.0)
         assert result.ok
@@ -159,10 +168,10 @@ def test_url_200():
 
 def test_url_404_not_ok_by_default():
     stop = threading.Event()
-    port = 19879
-    t = threading.Thread(target=_start_http_server, args=(port, 404, stop), daemon=True)
+    ready: list[int] = []
+    t = threading.Thread(target=_start_http_server, args=(0, 404, stop, ready), daemon=True)
     t.start()
-    time.sleep(0.1)
+    port = _wait_for_port(ready)
     try:
         result = check_url(f"http://127.0.0.1:{port}/", timeout=2.0)
         assert not result.ok
@@ -172,10 +181,10 @@ def test_url_404_not_ok_by_default():
 
 def test_url_404_accepted_when_in_codes():
     stop = threading.Event()
-    port = 19880
-    t = threading.Thread(target=_start_http_server, args=(port, 404, stop), daemon=True)
+    ready: list[int] = []
+    t = threading.Thread(target=_start_http_server, args=(0, 404, stop, ready), daemon=True)
     t.start()
-    time.sleep(0.1)
+    port = _wait_for_port(ready)
     try:
         result = check_url(f"http://127.0.0.1:{port}/", status_codes=(200, 404), timeout=2.0)
         assert result.ok
@@ -186,3 +195,17 @@ def test_url_404_accepted_when_in_codes():
 def test_url_connection_refused():
     result = check_url("http://127.0.0.1:19881/", timeout=1.0)
     assert not result.ok
+
+
+def test_url_get_fallback_when_head_not_allowed():
+    stop = threading.Event()
+    ready: list[int] = []
+    t = threading.Thread(target=_start_http_server, args=(0, 200, stop, ready, 405), daemon=True)
+    t.start()
+    port = _wait_for_port(ready)
+    try:
+        result = check_url(f"http://127.0.0.1:{port}/", timeout=2.0)
+        assert result.ok
+        assert "200" in result.message
+    finally:
+        stop.set()
