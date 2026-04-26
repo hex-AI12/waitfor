@@ -31,6 +31,14 @@ def test_file_missing_timeout(tmp_path):
     assert rc == 1
 
 
+def test_options_after_target_are_honored(capsys, tmp_path):
+    rc = main([f"file://{tmp_path}/missing.flag", "--timeout", "0.1", "--interval", "0.05", "--quiet"])
+    assert rc == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == ""
+
+
 def test_file_absent_target(tmp_path):
     rc = main([f"file-absent://{tmp_path}/not_there.lock", "--timeout", "5", "--quiet"])
     assert rc == 0

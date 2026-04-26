@@ -41,12 +41,6 @@ examples:
         ),
     )
     p.add_argument(
-        "rest",
-        nargs=argparse.REMAINDER,
-        help="For 'cmd' mode: command and args after '--'",
-    )
-
-    p.add_argument(
         "--timeout", "-t",
         type=float,
         default=30.0,
@@ -117,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = argv[:sep_idx]  # strip -- and everything after
 
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args, rest = parser.parse_known_args(argv)
 
     config = WaitConfig(
         timeout=args.timeout,
@@ -139,7 +133,6 @@ def main(argv: list[str] | None = None) -> int:
         success = wait_until(check_fn, label, config)
         return 0 if success else 1
 
-    rest = args.rest
     if args.target in (None, "cmd") and rest:
         cmd = rest
         label = f"cmd: {' '.join(cmd)}"
