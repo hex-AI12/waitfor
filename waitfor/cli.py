@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from . import __version__
 from .checks import check_command, check_file, check_file_absent, check_tcp, check_url
@@ -42,7 +42,7 @@ examples:
     )
     p.add_argument(
         "rest",
-        nargs=argparse.REMAINDER,
+        nargs="*",
         help="For 'cmd' mode: command and args after '--'",
     )
 
@@ -102,6 +102,19 @@ def _parse_tcp(target: str) -> tuple[str, int]:
     if port is None:
         raise ValueError(f"TCP target requires a port: {target!r}")
     return host, port
+
+
+def _parse_file_url(target: str, scheme: str) -> Path:
+    """Parse file-like URLs without corrupting paths that contain the scheme text."""
+    parsed = urlparse(target)
+    if parsed.scheme != scheme:
+        raise ValueError(f"expected {scheme} URL: {target!r}")
+    if parsed.netloc not in ("", "localhost"):
+        raise ValueError(f"{scheme} URL must use a local path: {target!r}")
+    path = unquote(parsed.path)
+    if not path:
+        raise ValueError(f"{scheme} URL requires a path: {target!r}")
+    return Path(path)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -171,17 +184,23 @@ def main(argv: list[str] | None = None) -> int:
         success = wait_until(check_fn, label, config)
         return 0 if success else 1
 
-    if target.startswith("file:///") or target.startswith("file://"):
-        path_str = target.replace("file://", "").replace("file:///", "/")
-        path = Path(path_str) if path_str.startswith("/") else Path("/" + path_str)
+    if target.startswith("file://"):
+        try:
+            path = _parse_file_url(target, "file")
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         label = f"file: {path}"
         check_fn = lambda: check_file(path)
         success = wait_until(check_fn, label, config)
         return 0 if success else 1
 
-    if target.startswith("file-absent:///") or target.startswith("file-absent://"):
-        path_str = target.replace("file-absent://", "").replace("file-absent:///", "/")
-        path = Path(path_str) if path_str.startswith("/") else Path("/" + path_str)
+    if target.startswith("file-absent://"):
+        try:
+            path = _parse_file_url(target, "file-absent")
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
         label = f"file-absent: {path}"
         check_fn = lambda: check_file_absent(path)
         success = wait_until(check_fn, label, config)

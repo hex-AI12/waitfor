@@ -36,6 +36,20 @@ def test_file_absent_target(tmp_path):
     assert rc == 0
 
 
+def test_file_url_preserves_encoded_path_chars(tmp_path):
+    nested = tmp_path / "has # marker"
+    nested.mkdir()
+    f = nested / "ready flag.txt"
+    f.write_text("yes")
+    rc = main([f.as_uri(), "--timeout", "5", "--quiet"])
+    assert rc == 0
+
+
+def test_file_url_rejects_remote_hosts():
+    rc = main(["file://example.com/tmp/ready.flag", "--quiet"])
+    assert rc == 2
+
+
 def test_cmd_mode_success():
     # waitfor --timeout 5 --quiet -- true
     rc = main(["--timeout", "5", "--quiet", "--", "true"])
