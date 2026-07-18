@@ -11,6 +11,23 @@ from .checks import check_command, check_file, check_file_absent, check_tcp, che
 from .waiter import WaitConfig, wait_until
 
 
+def non_negative_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number of seconds") from exc
+    if seconds < 0:
+        raise argparse.ArgumentTypeError("must be greater than or equal to 0")
+    return seconds
+
+
+def positive_seconds(value: str) -> float:
+    seconds = non_negative_seconds(value)
+    if seconds == 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return seconds
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="waitfor",
@@ -42,20 +59,20 @@ examples:
     )
     p.add_argument(
         "rest",
-        nargs=argparse.REMAINDER,
+        nargs="*",
         help="For 'cmd' mode: command and args after '--'",
     )
 
     p.add_argument(
         "--timeout", "-t",
-        type=float,
+        type=non_negative_seconds,
         default=30.0,
         metavar="SECONDS",
         help="Total time to wait before giving up (default: 30s, 0=forever)",
     )
     p.add_argument(
         "--interval", "-i",
-        type=float,
+        type=positive_seconds,
         default=1.0,
         metavar="SECONDS",
         help="Time between poll attempts (default: 1s)",
@@ -70,7 +87,7 @@ examples:
     )
     p.add_argument(
         "--connect-timeout",
-        type=float,
+        type=positive_seconds,
         default=5.0,
         metavar="SECONDS",
         help="Per-attempt connection timeout (default: 5s)",

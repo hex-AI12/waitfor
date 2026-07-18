@@ -53,6 +53,20 @@ def test_unknown_scheme_returns_2():
     assert rc == 2
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["file:///tmp/ready.flag", "--timeout", "-1"],
+        ["file:///tmp/ready.flag", "--interval", "0"],
+        ["file:///tmp/ready.flag", "--connect-timeout", "-0.5"],
+    ],
+)
+def test_rejects_invalid_time_values(args):
+    with pytest.raises(SystemExit) as exc:
+        main(args)
+    assert exc.value.code == 2
+
+
 def test_bare_hostport_invalid_port():
     # Should fall through to "unrecognized" error
     rc = main(["localhost:notaport", "--quiet"])
