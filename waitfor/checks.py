@@ -16,15 +16,33 @@ class CheckResult:
 
 
 def check_url(url: str, status_codes: tuple[int, ...] = (200,), timeout: float = 5.0) -> CheckResult:
-    """Check if a URL returns one of the expected HTTP status codes."""
-    try:
-        req = urllib.request.Request(url, method="HEAD")
+    """Check if a URL returns one of the expected HTTP status codes.
+
+    Prefer HEAD because it is lightweight, but fall back to GET when an
+    otherwise healthy endpoint rejects HEAD. Many framework health routes only
+    implement GET and return 405/501 for HEAD; treating that as a failed wait
+    makes waitfor time out even though the service is ready.
+    """
+
+    def attempt(method: str) -> CheckResult:
+        req = urllib.request.Request(url, method=method)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             code = resp.status
             if code in status_codes:
                 return CheckResult(ok=True, message=f"HTTP {code}")
             return CheckResult(ok=False, message=f"HTTP {code} (expected one of {status_codes})")
+
+    try:
+        return attempt("HEAD")
     except urllib.error.HTTPError as e:
+        if e.code in (405, 501):
+            try:
+                return attempt("GET")
+            except urllib.error.HTTPError as get_error:
+                code = get_error.code
+                if code in status_codes:
+                    return CheckResult(ok=True, message=f"HTTP {code}")
+                return CheckResult(ok=False, message=f"HTTP {code}")
         code = e.code
         if code in status_codes:
             return CheckResult(ok=True, message=f"HTTP {code}")

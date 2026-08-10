@@ -186,3 +186,38 @@ def test_url_404_accepted_when_in_codes():
 def test_url_connection_refused():
     result = check_url("http://127.0.0.1:19881/", timeout=1.0)
     assert not result.ok
+
+
+def test_url_falls_back_to_get_when_head_not_allowed():
+    stop = threading.Event()
+    port = 19882
+
+    def serve():
+        import http.server
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                self.send_response(405)
+                self.end_headers()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with http.server.HTTPServer(("127.0.0.1", port), Handler) as srv:
+            srv.timeout = 0.5
+            while not stop.is_set():
+                srv.handle_request()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    time.sleep(0.1)
+    try:
+        result = check_url(f"http://127.0.0.1:{port}/", timeout=2.0)
+        assert result.ok
+        assert "200" in result.message
+    finally:
+        stop.set()
